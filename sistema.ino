@@ -1,12 +1,4 @@
-/*
- * CENTRAL DE CONTROLE CONTRA INCÊNDIO PARA COIFAS - UPFIRE
- * ESP32 38 Pinos - Versão COMPLETA FINAL CORRIGIDA
- * Sistema completo com áudio dual-core, login, admin, OTA e Firebase
- * Desenvolvido por: UPFIRE - Proteção Contra Incêndio
- * Versão: 1.0.0 - Dezembro 2024
- */
 
-// ==================== BIBLIOTECAS ====================
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Wire.h>
@@ -20,31 +12,21 @@
 #include <HTTPClient.h>
 #include <Update.h>
 #include <WiFiClientSecure.h>
-
-// ==================== CONFIGURAÇÕES DISPLAY ====================
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
 #define OLED_RESET -1
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
-
-// ==================== DEFINIÇÕES DE PINOS ====================
 // Entradas Analógicas
 #define PIN_TERMOSTATO_1    34
 #define PIN_TERMOSTATO_2    35    
 #define PIN_TERMOSTATO_3    36
 #define PIN_SENSOR_GAS      5
-
-// Entradas Digitais
 #define PIN_BOTAO_COIFA1    32
 #define PIN_BOTAO_COIFA2    3
 #define PIN_BOTAO_COIFA3    26
 #define PIN_EXAUSTORES_FB   27
-
-// Botões Touch
 #define PIN_TOUCH_MENU      12
 #define PIN_TOUCH_CONFIG    13
-
-// Saídas Relé
 #define PIN_VALVULA_GAS1    14
 #define PIN_VALVULA_GAS2    15
 #define PIN_VALVULA_GAS3    16
@@ -56,44 +38,30 @@ Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 #define PIN_SIRENE          4
 #define PIN_EXAUSTOR_CTRL   33
 #define PIN_CONTATO_SECO1   2
-
-// Sistema de Áudio
 #define DAC_PIN             25
 #define AUDIO_CHUNK_SIZE    512
 #define SAMPLE_DELAY_US     14
-
-// ==================== CONFIGURAÇÕES FIREBASE ====================
 struct FirebaseConfig {
   String projectId = "central-upfire";
   String apiKey = "AIzaSyC6VJWYa-mjm8tV353ihUxCzPRe7aLQOCU";
   String databaseURL = "https://central-upfire-default-rtdb.firebaseio.com";
   String storageBucket = "central-upfire.firebasestorage.app";
-  
-  // Tokens de autenticação
   String authToken = "";
   String refreshToken = "";
   unsigned long tokenExpires = 0;
-  
-  // Estados de conexão
   bool conectado = false;
   bool tentandoConectar = false;
   int tentativasConexao = 0;
   unsigned long ultimaTentativa = 0;
-  
-  // Controle de envios
   unsigned long ultimoEnvio = 0;
   unsigned long ultimoSync = 0;
   unsigned long ultimoPing = 0;
-  
-  // Intervalos
   const unsigned long intervalEnvio = 30000;     // 30s
   const unsigned long intervalSync = 300000;     // 5min
   const unsigned long intervalPing = 60000;      // 1min
   const unsigned long timeoutTentativa = 15000;  // 15s
   const int maxTentativas = 5;
 };
-
-// ==================== IDENTIFICAÇÃO DA CENTRAL ====================
 struct CentralID {
   String id = "";
   String nomeEstabelecimento = "";  // Nome da loja/estabelecimento
@@ -107,8 +75,6 @@ struct CentralID {
   bool nomeConfigurado = false;     // Indica se o nome foi configurado
   unsigned long timestampInstalacao = 0;
 };
-
-// ==================== CONFIGURAÇÕES DE SEGURANÇA ====================
 struct SecurityConfig {
   const String senhaWeb = "123upfire456";     // Senha fixa para acessar página web
   bool webLogado = false;                     // Estado do login na web
@@ -117,7 +83,6 @@ struct SecurityConfig {
   String sessionToken = "";                   // Token da sessão
 };
 
-// ==================== SISTEMA FIREBASE ADMIN ====================
 struct FirebaseAdmin {
   bool comandoPendente = false;
   String tipoComando = "";
@@ -132,8 +97,6 @@ struct FirebaseAdmin {
   unsigned long ultimaVerificacaoComandos = 0;
   const unsigned long intervalComandos = 5000; // Verifica a cada 5s
 };
-
-// ==================== SISTEMA OTA ====================
 struct OTASystem {
   String versaoDisponivel = "";
   String urlBinario = "";
@@ -152,8 +115,6 @@ struct OTASystem {
   bool autoUpdate = false; // Se true, faz update automático
   String servidorOTA = "https://github.com/seu-usuario/upfire-firmware/releases/latest/download/";
 };
-
-// ==================== HISTÓRICO DE EVENTOS ====================
 struct EventoAlarme {
   unsigned long timestamp;
   String tipo; // "TERMOSTATO", "BOTOEIRA", "SENSOR_GAS"
@@ -172,7 +133,6 @@ struct EventoGas {
   bool enviado = false;
 };
 
-// ==================== BUFFER DE EVENTOS ====================
 struct BufferEventos {
   EventoAlarme alarmes[10];
   EventoGas gas[20];
@@ -182,19 +142,15 @@ struct BufferEventos {
   int totalGas = 0;
 };
 
-// ==================== CONFIGURAÇÕES WIFI ====================
 const char* AP_SSID = "CENTRAL-UPFIRE";
 const char* AP_PASS = "123456789";
 const IPAddress AP_IP(192, 168, 4, 1);
 const IPAddress AP_GATEWAY(192, 168, 4, 1);
 const IPAddress AP_SUBNET(255, 255, 255, 0);
-// ==================== OBJETOS GLOBAIS ====================
 WebServer server(80);
 DNSServer dnsServer;
 Preferences preferences;
 TaskHandle_t audioTaskHandle;
-
-// ==================== ENUMERAÇÕES ====================
 enum TelaAtual {
   TELA_STATUS = 0,
   TELA_HORARIO,
@@ -205,8 +161,6 @@ enum TelaAtual {
   TELA_ALARME,
   TELA_TOTAL
 };
-
-// ==================== ESTRUTURAS DE DADOS ====================
 struct SystemState {
   // Estados principais
   bool sistemaAtivo = false;
@@ -223,8 +177,6 @@ struct SystemState {
   bool exaustorDesligado = false;
   bool gasHorarioAtivo = false;
   bool dampersAbertos = false;
-  
-  // Estados das entradas (debug)
   bool termostato1 = false;
   bool termostato2 = false;
   bool termostato3 = false;
@@ -232,8 +184,6 @@ struct SystemState {
   bool botaoCoifa2 = false;
   bool botaoCoifa3 = false;
   bool feedbackExaustor = false;
-  
-  // Variáveis de controle
   int coifaAcionada = 0;
   int horasGasExtras = 0;
   unsigned long tempoInicioAlarme = 0;
@@ -244,23 +194,16 @@ struct SystemState {
 };
 
 struct Config {
-  // Configurações de hardware
   int numCoifas = 3;
   int numSaponificantes = 3;
   int numValvulasGas = 3;
   int delayAcionamento = 30;
   int pulsoDampers = 5;
-  
-  // Configurações de operação
   bool modoCoifasSeparadas = false;
   bool contatosSecosAtivos = true;
   bool audioHabilitado = true;
-  
-  // Horários do gás
   int horaLigarGas = 7;
   int horaDesligarGas = 23;
-  
-  // Manutenção (dias desde 1/1/2000)
   unsigned long vencimentoSaponificante = 0;
   unsigned long vencimentoCO2 = 0;
   unsigned long proximaPreventiva = 0;
@@ -270,7 +213,6 @@ struct Config {
   String wifiPassword = "";
 };
 
-// ==================== VARIÁVEIS GLOBAIS ====================
 FirebaseConfig firebase;
 CentralID centralID;
 BufferEventos buffer;
@@ -286,7 +228,6 @@ TelaAtual telaAtual = TELA_STATUS;
 unsigned long ultimaTrocaTela = 0;
 unsigned long ultimoUpdateTela = 0;
 
-// Controle de touch
 bool touchMenuPressed = false;
 bool touchConfigPressed = false;
 unsigned long tempoTouchMenu = 0;
@@ -298,12 +239,9 @@ volatile bool stopAudio = false;
 String audioAtual = "";
 String proximoAudio = "";
 
-// NTP
 const char* ntpServer = "pool.ntp.org";
 const long gmtOffset_sec = -3 * 3600;
 const int daylightOffset_sec = 0;
-
-// ==================== SISTEMA DE MONITORAMENTO DE TESTES ====================
 struct TesteStatus {
   bool valvula1OK = true;
   bool valvula2OK = true;
@@ -323,33 +261,25 @@ struct TesteStatus {
 };
 
 TesteStatus statusTestes;
-
-// ==================== DECLARAÇÃO DE FUNÇÕES ====================
 // Setup e Loop principais
 void setup();
 void loop();
 
-// Sistema de áudio
 void audioTask(void *parameter);
 void tocarAudio(String nomeArquivo);
 void reproduzirAudioContinuo();
 void pararAudio();
 void verificarArquivosAudio();
 
-// Configuração de hardware
 void configurarPinos();
 void desligarTodosReles();
 
-// Leitura de sensores
 void lerSensores();
 void verificarHorarioGasComHistorico();
-
-// Lógica de segurança
 void processarLogicaSegurancaComHistorico();
 void iniciarAlarme(int coifa, String evento);
 void processarSequenciaAlarme();
 
-// Controle de válvulas
 void controlarValvulasGas();
 void fecharValvulasGas();
 void ativarSaponificanteCoifa(int coifa);
@@ -360,13 +290,11 @@ void resetarSistema();
 void adicionarHoraGas();
 void resetarWiFi();
 
-// Interface touch
 void processarBotoesTouch();
 void trocarTela();
 String obterNomeTela();
 void executarAcaoTela();
 
-// Display
 void atualizarDisplay();
 void mostrarTelaEmpresa();
 void mostrarTelaStatus();
@@ -377,16 +305,13 @@ void mostrarTelaConfig();
 void mostrarTelaManutencao();
 void mostrarTelaAlarme();
 
-// Configurações
 void carregarConfiguracoeExpandidas();
 void salvarConfiguracoeExpandidas();
 void salvarDadosCentral();
 
-// WiFi
 void tentarConexaoWiFi();
 void iniciarAccessPoint();
 
-// Servidor web
 void configurarServidorWebExpandido();
 void handleRoot();
 void handleLogin();
@@ -415,12 +340,10 @@ void handleGasExtra();
 void handleWiFiReset();
 void handleTeste();
 
-// Autenticação
 String gerarTokenSessao();
 bool verificarLogin();
 bool verificarAutenticacao();
 
-// Firebase
 bool obterTokenFirebase();
 bool tentarMetodoAlternativo();
 bool enviarDadosFirebase(String caminho, String dados);
@@ -434,13 +357,10 @@ bool enviarEventosHistorico();
 void loopFirebaseExpandido();
 void inicializarFirebase();
 void debugFirebase();
-
-// Administração remota
 void verificarComandosRemotos();
 void executarComandoRemoto(String comando, String parametros);
 void enviarResultadoComando(String resultado, bool sucesso);
 
-// Sistema OTA
 void verificarUpdateOTA();
 bool executarOTA();
 bool registrarUpdateDisponivel();
@@ -448,7 +368,6 @@ bool registrarInicioUpdate();
 bool registrarUpdateConcluido();
 bool registrarErroUpdate();
 
-// Testes técnicos
 void testeValvula(int num);
 void testeSaponificante(int num);
 void testeCO2();
@@ -466,10 +385,8 @@ void pararTodosTestes();
 void executarDiagnosticoCompleto();
 void atualizarStatusTeste(String equipamento, bool sucesso);
 
-// APIs Firebase
 void adicionarAPIFirebase();
 void adicionarAPIsTeste();
-// ==================== IMPLEMENTAÇÃO SETUP ====================
 void setup() {
   Serial.begin(115200);
   Serial.println("=== INICIANDO CENTRAL UPFIRE COMPLETA ===");
@@ -530,7 +447,6 @@ void setup() {
   Serial.println("Sistema OTA: " + String(ota.otaHabilitado ? "HABILITADO" : "DESABILITADO"));
 }
 
-// ==================== IMPLEMENTAÇÃO LOOP ====================
 void loop() {
   dnsServer.processNextRequest();
   server.handleClient();
@@ -552,10 +468,7 @@ void loop() {
   
   delay(50);
 }
-
-// ==================== CONFIGURAÇÃO DE PINOS ====================
 void configurarPinos() {
-  // Entradas
   pinMode(PIN_TERMOSTATO_1, INPUT_PULLUP);
   pinMode(PIN_TERMOSTATO_2, INPUT_PULLUP);
   pinMode(PIN_TERMOSTATO_3, INPUT_PULLUP);
@@ -565,11 +478,8 @@ void configurarPinos() {
   pinMode(PIN_BOTAO_COIFA3, INPUT_PULLUP);
   pinMode(PIN_EXAUSTORES_FB, INPUT_PULLUP);
   
-  // Touch
   pinMode(PIN_TOUCH_MENU, INPUT);
   pinMode(PIN_TOUCH_CONFIG, INPUT);
-  
-  // Saídas
   pinMode(PIN_VALVULA_GAS1, OUTPUT);
   pinMode(PIN_VALVULA_GAS2, OUTPUT);
   pinMode(PIN_VALVULA_GAS3, OUTPUT);
@@ -611,8 +521,6 @@ void desligarTodosReles() {
     estado.exaustorDesligado = false;
   }
 }
-
-// ==================== CONFIGURAÇÕES EXPANDIDAS ====================
 void carregarConfiguracoeExpandidas() {
   // Configurações originais
   config.numCoifas = preferences.getInt("numCoifas", 3);
@@ -636,10 +544,8 @@ void carregarConfiguracoeExpandidas() {
   centralID.senhaCliente = preferences.getString("senhaCliente", "");
   centralID.nomeConfigurado = preferences.getBool("nomeConfig", false);
   
-  // Configurações de administração
   admin.permitirControleRemoto = preferences.getBool("controleRemoto", true);
   
-  // Configurações OTA
   ota.otaHabilitado = preferences.getBool("otaHabilitado", true);
   ota.autoUpdate = preferences.getBool("autoUpdate", false);
   
@@ -652,7 +558,6 @@ void carregarConfiguracoeExpandidas() {
 }
 
 void salvarConfiguracoeExpandidas() {
-  // Salva configurações originais
   preferences.putInt("numCoifas", config.numCoifas);
   preferences.putInt("numSaponif", config.numSaponificantes);
   preferences.putInt("numValvGas", config.numValvulasGas);
@@ -669,7 +574,6 @@ void salvarConfiguracoeExpandidas() {
   preferences.putString("wifiSSID", config.wifiSSID);
   preferences.putString("wifiPassword", config.wifiPassword);
   
-  // Salva configurações expandidas
   preferences.putString("nomeEstab", centralID.nomeEstabelecimento);
   preferences.putString("senhaCliente", centralID.senhaCliente);
   preferences.putBool("nomeConfig", centralID.nomeConfigurado);
@@ -686,13 +590,11 @@ void salvarDadosCentral() {
   preferences.putULong("instalacao", centralID.timestampInstalacao);
   preferences.putBool("registrada", centralID.registrada);
   
-  // Dados expandidos
   preferences.putString("nomeEstab", centralID.nomeEstabelecimento);
   preferences.putString("senhaCliente", centralID.senhaCliente);
   preferences.putBool("nomeConfig", centralID.nomeConfigurado);
 }
 
-// ==================== WIFI ====================
 void tentarConexaoWiFi() {
   WiFi.mode(WIFI_STA);
   WiFi.begin(config.wifiSSID.c_str(), config.wifiPassword.c_str());
@@ -711,10 +613,8 @@ void tentarConexaoWiFi() {
     Serial.println("\n✅ WiFi conectado: " + WiFi.localIP().toString());
     Serial.println("📶 RSSI: " + String(WiFi.RSSI()) + " dBm");
     
-    // Configura NTP
     configTime(gmtOffset_sec, daylightOffset_sec, ntpServer);
     
-    // Registra conexão WiFi
     adicionarEventoGas("WIFI_CONECTADO", config.wifiSSID);
     
     tocarAudio("gas_ativado"); // Som de sucesso
@@ -737,7 +637,6 @@ void iniciarAccessPoint() {
   // Registra modo AP
   adicionarEventoGas("AP_MODE_ATIVO", "CONFIGURACAO");
 }
-// ==================== SISTEMA DE ÁUDIO DUAL-CORE ====================
 void audioTask(void *parameter) {
   for(;;) {
     if (audioPlaying && !stopAudio) {
@@ -825,7 +724,6 @@ void verificarArquivosAudio() {
   Serial.printf("📻 Total de arquivos de áudio: %d\n", audioCount);
 }
 
-// ==================== FUNÇÕES DE AUTENTICAÇÃO ====================
 String gerarTokenSessao() {
   String token = "";
   for(int i = 0; i < 32; i++) {
@@ -863,8 +761,6 @@ bool verificarAutenticacao() {
   
   return false;
 }
-
-// ==================== BUFFER DE EVENTOS ====================
 void adicionarEventoAlarme(String tipo, int coifa, String detalhes, bool extincaoAtivada) {
   EventoAlarme evento;
   evento.timestamp = millis();
@@ -897,7 +793,6 @@ void adicionarEventoGas(String tipo, String motivo, int horasExtras) {
   Serial.println("📝 Evento Gas: " + tipo + " - " + motivo);
 }
 
-// ==================== SISTEMA E RESET ====================
 void resetarSistema() {
   Serial.println("🔄 RESETANDO SISTEMA UPFIRE...");
   
@@ -919,15 +814,9 @@ void resetarSistema() {
   estado.tempoInicioAlarme = 0;
   estado.tempoPulsoDampers = 0;
   estado.dampersAbertos = false;
-  
-  // Volta para tela de status
   telaAtual = TELA_STATUS;
-  
-  // Registra reset no histórico
   adicionarEventoGas("SISTEMA_RESETADO", "MANUAL");
-  
   Serial.println("✅ SISTEMA RESETADO - Exaustor religado");
-  
   delay(1000);
   controlarValvulasGas();
 }
@@ -953,8 +842,6 @@ void resetarWiFi() {
   delay(1000);
   ESP.restart();
 }
-
-// ==================== CONTROLE DE VÁLVULAS ====================
 void controlarValvulasGas() {
   bool ligar = estado.gasLiberado && !estado.sistemaAtivo;
   
@@ -1008,7 +895,6 @@ void ativarSaponificantesConfigurados() {
   }
 }
 
-// ==================== SISTEMA DE MONITORAMENTO DE TESTES ====================
 void atualizarStatusTeste(String equipamento, bool sucesso) {
   statusTestes.ultimoTeste = millis();
   statusTestes.totalTestes++;
@@ -1034,7 +920,6 @@ void atualizarStatusTeste(String equipamento, bool sucesso) {
   
   Serial.println("📊 Status teste " + equipamento + ": " + (sucesso ? "OK" : "FALHA"));
 }
-// ==================== LEITURA DE SENSORES ====================
 void lerSensores() {
   // Estados das entradas
   estado.termostato1 = !digitalRead(PIN_TERMOSTATO_1);
@@ -1074,8 +959,6 @@ void lerSensores() {
   
   controlarValvulasGas();
 }
-
-// ==================== CONTROLE HORÁRIO DO GÁS COM HISTÓRICO ====================
 void verificarHorarioGasComHistorico() {
   if (millis() - estado.ultimoCheckHorario < 20000) return;
   estado.ultimoCheckHorario = millis();
@@ -1118,7 +1001,6 @@ void verificarHorarioGasComHistorico() {
   }
 }
 
-// ==================== LÓGICA DE SEGURANÇA COM HISTÓRICO ====================
 void processarLogicaSegurancaComHistorico() {
   bool fogoDetectado = false;
   int coifaComFogo = 0;
@@ -1281,7 +1163,6 @@ void processarSequenciaAlarme() {
   }
 }
 
-// ==================== INTERFACE TOUCH ====================
 void processarBotoesTouch() {
   // Configurações de sensibilidade e debounce
   const int TOUCH_THRESHOLD = 40;           // Ajuste conforme necessário (30-60)
